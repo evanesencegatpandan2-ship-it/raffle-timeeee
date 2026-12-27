@@ -8,60 +8,56 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <style>
 *{box-sizing:border-box}
-body{margin:0;min-height:100vh;font-family:system-ui,sans-serif;background:linear-gradient(140deg,#e2f6f5,#f9f4ff,#fff0e7);color:#19364b;padding:18px}
-.container{max-width:650px;margin:25px auto}
-header{text-align:center;margin-bottom:22px}
+body{margin:0;min-height:100vh;font-family:system-ui,sans-serif;background:linear-gradient(140deg,#e2f6f5,#f9f4ff,#fff0e7);color:#19364b;padding:16px}
+.container{max-width:650px;margin:20px auto}
+header{text-align:center;margin-bottom:20px}
 h1{font-size:32px;margin:5px 0;color:#176d83}
-.subtitle{color:#648092}
-.panel{background:white;border-radius:20px;padding:20px;margin:15px 0;box-shadow:0 5px 20px #34556a18}
+.subtitle,.muted{color:#718898}
+.panel{background:white;border-radius:20px;padding:20px;margin:14px 0;box-shadow:0 5px 20px #34556a18}
 h2{font-size:20px;margin:0 0 12px}
 input{width:100%;padding:14px;border:1px solid #c8dce4;border-radius:12px;font-size:16px;margin:7px 0 12px}
 button{border:0;border-radius:12px;padding:13px 18px;background:#16849a;color:white;font-size:15px;font-weight:750;cursor:pointer}
 button:disabled{opacity:.5;cursor:not-allowed}
 .primary{width:100%;font-size:18px;padding:16px;background:linear-gradient(100deg,#16849a,#36a9a0)}
 .secondary{background:#e4f3f5;color:#176d83}
-.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin:15px 0}
-.stat{background:#eaf6f7;border-radius:14px;text-align:center;padding:14px 5px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0}
+.stat{background:#eaf6f7;border-radius:14px;text-align:center;padding:13px 3px}
 .stat strong{display:block;font-size:27px;color:#167b8d}
-.stat span{font-size:12px;color:#648092}
+.stat span{font-size:11px;color:#648092}
 #qr{display:flex;justify-content:center;margin:15px auto}
-.winner-box{background:linear-gradient(135deg,#fff2c9,#ffe5e9);padding:22px;border-radius:16px;text-align:center;margin:12px 0}
-.winner-box strong{display:block;font-size:27px;color:#a14d26;margin-top:6px;overflow-wrap:anywhere}
-ul{padding-left:22px;margin-bottom:0}
-li{padding:7px 0;border-bottom:1px solid #edf1f3}
-.muted{color:#718898;font-size:13px}
 .center{text-align:center}
 .error{color:#bd3434;font-size:14px;margin:8px 0}
-.hidden{display:none}
 .tag{display:inline-block;background:#e5f5ec;color:#23764a;border-radius:20px;padding:5px 11px;font-size:12px;font-weight:700}
+ul{padding-left:22px;margin-bottom:0}
+li{padding:7px 0;border-bottom:1px solid #edf1f3}
+.winner-box{background:linear-gradient(135deg,#fff2c9,#ffe5e9);padding:22px;border-radius:16px;text-align:center;margin:12px 0}
+.winner-box strong{display:block;font-size:28px;color:#a14d26;margin-top:7px;overflow-wrap:anywhere}
+.draw-box{background:linear-gradient(135deg,#e4f8fa,#f0eaff);border:2px solid #c7e8ed;border-radius:20px;padding:22px 12px;margin:15px 0;text-align:center}
+.draw-box .rolling{font-size:clamp(24px,7vw,38px);font-weight:900;color:#176d83;min-height:55px;display:flex;align-items:center;justify-content:center;overflow-wrap:anywhere;animation:pulse .35s infinite alternate}
+.draw-box .label{font-size:12px;font-weight:800;letter-spacing:2px;color:#66899a}
+@keyframes pulse{from{transform:scale(.96);opacity:.7}to{transform:scale(1.04);opacity:1}}
+.hidden{display:none}
 footer{text-align:center;color:#8195a1;font-size:12px;margin:25px}
+#confettiCanvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:99}
 </style>
 </head>
 <body>
+<canvas id="confettiCanvas"></canvas>
 <div class="container">
 <header>
-  <div style="font-size:42px">🎉🎁🎊</div>
-  <h1>FAMILY RAFFLE</h1>
-  <div class="subtitle">One family, many chances, happy winners!</div>
+<div style="font-size:42px">🎉🎁🎊</div>
+<h1>FAMILY RAFFLE</h1>
+<div class="subtitle">One family, many chances, happy winners!</div>
 </header>
-
 <main id="app"></main>
 <footer>Family Raffle • Good luck everyone! 🍀</footer>
 </div>
 
 <script>
 const app=document.getElementById('app');
-let roomCode='';
-let role='';
-let myName='';
-let timer=null;
-let lastWinnerCount=0;
-
-function esc(s){
-  return String(s).replace(/[&<>"']/g,c=>({
-    '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
-  }[c]));
-}
+let roomCode='',role='',myName='';
+let timer=null,rollingTimer=null;
+let lastSeenDraw=null;
 
 async function api(path,data){
   const options=data?{
@@ -75,27 +71,44 @@ async function api(path,data){
   return result;
 }
 
+function esc(s){
+  return String(s).replace(/[&<>"']/g,c=>({
+    '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+  }[c]));
+}
+
+function stopUpdates(){
+  if(timer)clearInterval(timer);
+  if(rollingTimer)clearInterval(rollingTimer);
+  timer=null;
+  rollingTimer=null;
+}
+
 function showError(message){
   const box=document.getElementById('error');
   if(box)box.textContent=message;
 }
 
-function stopUpdates(){
-  if(timer)clearInterval(timer);
-  timer=null;
-}
-
 function startUpdates(){
   stopUpdates();
   refreshRoom();
-  timer=setInterval(refreshRoom,3000);
+  timer=setInterval(refreshRoom,1500);
 }
 
 async function refreshRoom(){
   try{
     const result=await api('/room?code='+encodeURIComponent(roomCode));
-    if(role==='host')renderHost(result.room);
-    if(role==='member')renderMember(result.room);
+    const room=result.room;
+
+    if(lastSeenDraw===null){
+      lastSeenDraw=room.drawCount;
+    }else if(room.drawCount>lastSeenDraw){
+      lastSeenDraw=room.drawCount;
+      celebrate();
+    }
+
+    if(role==='host')renderHost(room);
+    if(role==='member')renderMember(room);
   }catch(e){
     showError(e.message);
   }
@@ -106,6 +119,7 @@ async function createRoom(){
     const result=await api('/create',{});
     roomCode=result.room.code;
     role='host';
+    lastSeenDraw=0;
     history.replaceState(null,'','/?host='+encodeURIComponent(roomCode));
     renderHost(result.room);
     startUpdates();
@@ -117,7 +131,7 @@ function renderHome(){
   app.innerHTML=`
   <section class="panel center">
     <h2>🎟️ Start a Family Raffle</h2>
-    <p class="muted">Create a room and invite your family members to join.</p>
+    <p class="muted">Create a room and invite your family members.</p>
     <button class="primary" onclick="createRoom()">CREATE RAFFLE ROOM</button>
   </section>
   <section class="panel">
@@ -134,8 +148,8 @@ async function openRoom(){
   if(!code)return showError('Please enter the room code.');
   try{
     await api('/room?code='+encodeURIComponent(code));
-    history.replaceState(null,'','/?room='+encodeURIComponent(code));
     roomCode=code;
+    history.replaceState(null,'','/?room='+encodeURIComponent(code));
     renderJoin();
   }catch(e){showError(e.message);}
 }
@@ -146,14 +160,10 @@ function renderJoin(){
   <section class="panel center">
     <span class="tag">ROOM ${esc(roomCode)}</span>
     <h2 style="margin-top:15px">👋 Welcome to the Family Raffle!</h2>
-    <p class="muted">Enter your name to join the raffle.</p>
+    <p class="muted">Enter your name to join.</p>
     <input id="memberName" placeholder="Your full name" maxlength="50">
     <button class="primary" onclick="joinRaffle()">JOIN NOW</button>
     <div id="error" class="error"></div>
-  </section>
-  <section class="panel center">
-    <h2>🎁 Ready to win?</h2>
-    <p class="muted">Wait for the host to start drawing winners!</p>
   </section>`;
 }
 
@@ -164,9 +174,68 @@ async function joinRaffle(){
     const result=await api('/join',{code:roomCode,name});
     myName=result.participant.name;
     role='member';
+    lastSeenDraw=result.room.drawCount;
+    history.replaceState(null,'','/?room='+encodeURIComponent(roomCode));
     renderMember(result.room);
     startUpdates();
   }catch(e){showError(e.message);}
+}
+
+function winnerSection(room){
+  return `<section class="panel">
+    <h2>🏆 Winners (${room.winners.length})</h2>
+    ${room.winners.length
+      ?'<ol>'+room.winners.map(w=>'<li><b>'+esc(w.name)+'</b> <span class="muted">— Winner #'+w.drawNumber+'</span></li>').join('')+'</ol>'
+      :'<p class="muted">The winners will appear here after each draw.</p>'}
+  </section>`;
+}
+
+function drawStage(room){
+  if(room.drawing){
+    return `
+    <div class="draw-box">
+      <div class="label">🎲 DRAWING IN PROGRESS 🎲</div>
+      <div class="rolling" id="rollingName">GOOD LUCK!</div>
+      <p class="muted">The next lucky winner is being selected...</p>
+    </div>`;
+  }
+  if(room.lastWinner){
+    return `
+    <div class="winner-box">
+      <div style="font-size:30px">🏆🎉🏆</div>
+      <div class="tag">WINNER #${room.lastWinner.drawNumber}</div>
+      <strong>${esc(room.lastWinner.name)}</strong>
+      <p class="muted">Congratulations! 🎊</p>
+    </div>`;
+  }
+  return `
+  <div class="winner-box">
+    <div style="font-size:34px">🎁</div>
+    <strong>Good luck everyone!</strong>
+    <p class="muted">Waiting for the first draw...</p>
+  </div>`;
+}
+
+function startRolling(names){
+  if(rollingTimer)clearInterval(rollingTimer);
+  if(!names||!names.length)return;
+
+  const box=document.getElementById('rollingName');
+  if(!box)return;
+
+  let i=0;
+  box.textContent=names[0];
+
+  rollingTimer=setInterval(()=>{
+    const current=document.getElementById('rollingName');
+    if(!current){
+      clearInterval(rollingTimer);
+      rollingTimer=null;
+      return;
+    }
+    current.textContent=names[i%names.length];
+    i++;
+  },90);
 }
 
 function renderHost(room){
@@ -176,7 +245,7 @@ function renderHost(room){
     <span class="tag">HOST DASHBOARD</span>
     <h2 style="margin-top:12px">Your Raffle Room</h2>
     <div style="font-size:32px;font-weight:850;letter-spacing:5px;color:#16849a">${esc(room.code)}</div>
-    <p class="muted">Share this QR code or the link with your family.</p>
+    <p class="muted">Scan this QR code to join the raffle.</p>
     <div id="qr"></div>
     <button class="secondary" onclick="copyJoinLink()">COPY JOIN LINK</button>
   </section>
@@ -188,10 +257,10 @@ function renderHost(room){
   </div>
 
   <section class="panel center">
-    <h2>🎲 Draw a Winner</h2>
-    <p class="muted">Every winner is removed from the next draw.</p>
-    <button class="primary" onclick="drawWinner()" ${remaining===0?'disabled':''}>
-      ${remaining===0?'EVERYONE HAS WON!':'DRAW WINNER 🎉'}
+    <h2>🎲 Family Raffle Draw</h2>
+    ${drawStage(room)}
+    <button class="primary" onclick="drawWinner()" ${remaining===0||room.drawing?'disabled':''}>
+      ${room.drawing?'DRAWING...':remaining===0?'EVERYONE HAS WON!':'DRAW WINNER 🎉'}
     </button>
     <div id="error" class="error"></div>
   </section>
@@ -203,16 +272,51 @@ function renderHost(room){
       ?'<ul>'+room.participants.map(p=>'<li>'+esc(p.name)+'</li>').join('')+'</ul>'
       :'<p class="muted">No participants yet. Share your QR code!</p>'}
   </section>`;
+
   makeQR();
+  if(room.drawing)startRolling(room.drawing.names);
+  else if(rollingTimer){
+    clearInterval(rollingTimer);
+    rollingTimer=null;
+  }
 }
 
-function winnerSection(room){
-  return `<section class="panel">
-    <h2>🏆 Winners (${room.winners.length})</h2>
-    ${room.winners.length
-      ?'<ol>'+room.winners.map(w=>'<li><b>'+esc(w.name)+'</b> <span class="muted">— Winner #'+w.drawNumber+'</span></li>').join('')+'</ol>'
-      :'<p class="muted">The winners will appear here after each draw.</p>'}
+function renderMember(room){
+  const remaining=room.participants.length-room.winners.length;
+  app.innerHTML=`
+  <section class="panel center">
+    <span class="tag">ROOM ${esc(room.code)}</span>
+    <h2 style="margin-top:14px">Welcome, ${esc(myName)}! 👋</h2>
+    <p class="muted">You are part of the family raffle.</p>
+  </section>
+
+  <div class="stats">
+    <div class="stat"><strong>${room.participants.length}</strong><span>Participants</span></div>
+    <div class="stat"><strong>${room.winners.length}</strong><span>Winners</span></div>
+    <div class="stat"><strong>${remaining}</strong><span>Not Yet Won</span></div>
+  </div>
+
+  <section class="panel center">
+    <h2>🎊 FAMILY RAFFLE DRAW</h2>
+    ${drawStage(room)}
+    ${room.drawing
+      ?'<p class="muted">Good luck! The host is drawing a winner.</p>'
+      :'<p class="muted">Watch the screen for the next winner!</p>'}
+  </section>
+
+  ${winnerSection(room)}
+  <section class="panel">
+    <h2>👨‍👩‍👧‍👦 Participants (${room.participants.length})</h2>
+    ${room.participants.length
+      ?'<ul>'+room.participants.map(p=>'<li>'+esc(p.name)+'</li>').join('')+'</ul>'
+      :'<p class="muted">No participants yet.</p>'}
   </section>`;
+
+  if(room.drawing)startRolling(room.drawing.names);
+  else if(rollingTimer){
+    clearInterval(rollingTimer);
+    rollingTimer=null;
+  }
 }
 
 function makeQR(){
@@ -244,44 +348,57 @@ async function copyJoinLink(){
 }
 
 async function drawWinner(){
-  if(!confirm('Draw the next winner now?'))return;
+  if(!confirm('Start drawing the next winner?'))return;
   try{
-    const result=await api('/draw',{code:roomCode});
-    renderHost(result.room);
-    alert('🎉 WINNER: '+result.winner.name+' 🎉');
+    await api('/draw',{code:roomCode});
+    await refreshRoom();
   }catch(e){showError(e.message);}
 }
 
-function renderMember(room){
-  const remaining=room.participants.length-room.winners.length;
-  app.innerHTML=`
-  <section class="panel center">
-    <span class="tag">ROOM ${esc(room.code)}</span>
-    <h2 style="margin-top:14px">Welcome, ${esc(myName)}! 👋</h2>
-    <p class="muted">You are now part of the family raffle.</p>
-  </section>
+function celebrate(){
+  const canvas=document.getElementById('confettiCanvas');
+  const ctx=canvas.getContext('2d');
+  const dpr=window.devicePixelRatio||1;
+  canvas.width=window.innerWidth*dpr;
+  canvas.height=window.innerHeight*dpr;
+  canvas.style.width=window.innerWidth+'px';
+  canvas.style.height=window.innerHeight+'px';
+  ctx.scale(dpr,dpr);
 
-  <div class="stats">
-    <div class="stat"><strong>${room.participants.length}</strong><span>Participants</span></div>
-    <div class="stat"><strong>${room.winners.length}</strong><span>Winners</span></div>
-    <div class="stat"><strong>${remaining}</strong><span>Not Yet Won</span></div>
-  </div>
+  const pieces=[];
+  for(let i=0;i<160;i++){
+    pieces.push({
+      x:Math.random()*window.innerWidth,
+      y:-20-Math.random()*window.innerHeight*.4,
+      size:5+Math.random()*7,
+      speed:3+Math.random()*5,
+      drift:(Math.random()-.5)*4,
+      rotation:Math.random()*6,
+      spin:(Math.random()-.5)*.2
+    });
+  }
 
-  <section class="panel center">
-    <h2>🎊 Raffle Updates</h2>
-    <p class="muted">The host controls the draw. Watch this page for updates!</p>
-    ${room.winners.length
-      ?'<div class="winner-box"><div>🏆 LATEST WINNER</div><strong>'+esc(room.winners[room.winners.length-1].name)+'</strong><div class="muted">Winner #'+room.winners[room.winners.length-1].drawNumber+'</div></div>'
-      :'<div class="winner-box"><div>🎁</div><strong>Good luck!</strong><div class="muted">Waiting for the first draw...</div></div>'}
-  </section>
-
-  ${winnerSection(room)}
-  <section class="panel">
-    <h2>👨‍👩‍👧‍👦 Participants (${room.participants.length})</h2>
-    ${room.participants.length
-      ?'<ul>'+room.participants.map(p=>'<li>'+esc(p.name)+'</li>').join('')+'</ul>'
-      :'<p class="muted">No participants yet.</p>'}
-  </section>`;
+  const start=performance.now();
+  function frame(now){
+    ctx.clearRect(0,0,window.innerWidth,window.innerHeight);
+    pieces.forEach((p,i)=>{
+      p.y+=p.speed;
+      p.x+=p.drift;
+      p.rotation+=p.spin;
+      ctx.save();
+      ctx.translate(p.x,p.y);
+      ctx.rotate(p.rotation);
+      ctx.fillStyle=['#f5b82e','#f36b8d','#39a9a0','#9272dc','#43b5e8'][i%5];
+      ctx.fillRect(-p.size/2,-p.size/2,p.size,p.size*1.5);
+      ctx.restore();
+    });
+    if(now-start<4500){
+      requestAnimationFrame(frame);
+    }else{
+      ctx.clearRect(0,0,window.innerWidth,window.innerHeight);
+    }
+  }
+  requestAnimationFrame(frame);
 }
 
 const params=new URLSearchParams(location.search);
